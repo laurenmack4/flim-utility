@@ -326,3 +326,78 @@ def decimate_data(data, decimation_factor: int = 10):
     tcspc_arr = np.bincount(lin, minlength=dim_x * dim_y * num_bins).reshape((dim_y, dim_x, num_bins))
         
     return tcspc_arr
+
+def lifetime_distribution(lifetime_image, mode:str='unimodal', title:str=' '):
+    """
+    function to display the lifetime distribution of a bimodal distribution
+    Params
+    :param lifetime_image: LifetimeImage dataset
+    :param mode: Mode of the distribution ('bimodal' or 'unimodal')
+    """
+
+    tau1 = lifetime_image.t0_image * 1e9
+    tau1 = tau1[tau1 != 0]
+
+    if mode == 'unimodal':
+        tau1_mean = np.mean(tau1)
+        tau1_std = np.std(tau1)
+
+        plt.figure(figsize=(8,4))
+        counts, bins, _ = plt.hist(tau1, bins='stone', linewidth=1.5, alpha=0.4, label=f'Lifetimes N={len(tau1)}')
+
+        plt.axvline(x=tau1_mean, color='darkred', label=f'Mean={tau1_mean:.3g}ns', linewidth=2)
+        plt.hlines(y=counts.max()//2, xmin=tau1_mean-tau1_std, xmax=tau1_mean+tau1_std, color='darkred', label=f'STDEV={tau1_std:.3g}ns', linewidth=2,
+            linestyle='--')
+
+        plt.title('Lifetime distribution : Raw')
+        plt.legend(loc='upper right')
+        plt.xlabel('Lifetime (ns)')
+        plt.ylabel('Number of occurences')
+        plt.show()
+
+    elif mode == 'bimodal':
+        split = 2.2
+        left = tau1[tau1 < split]
+        left_mean = np.mean(left)
+        left_sd = np.std(left)
+        right = tau1[tau1 >= split]
+        right_mean = np.mean(right)
+        right_sd = np.std(right)
+
+        plt.figure(figsize=(8,4))
+        counts, bins, _ = plt.hist(tau1, bins='stone', linewidth=1.5, alpha=0.4, label=f'Lifetimes N={len(tau1)}')
+
+        plt.axvline(x=split, color='black', label=f'Split={split:.3g}ns', linewidth=2, linestyle='--', alpha=0.2)
+
+        plt.axvline(x=left_mean, color='darkred', label=f'Mean={left_mean:.3g}ns', linewidth=2)
+        plt.hlines(y=counts.max()//2, xmin=left_mean-left_sd, xmax=left_mean+left_sd, color='darkred', label=f'STDEV={left_sd:.3g}ns', linewidth=2,
+            linestyle='--')
+
+        plt.axvline(x=right_mean, color='red', label=f'Mean={right_mean:.3g}ns', linewidth=2)
+        plt.hlines(y=counts.max()//2, xmin=right_mean-right_sd, xmax=right_mean+right_sd, color='red', label=f'STDEV={right_sd:.3g}ns', linewidth=2,
+            linestyle='--')
+
+        plt.title('Lifetime distribution' + ' ' + title)
+        plt.legend(loc='upper right')
+        plt.xlabel('Lifetime (ns)')
+        plt.ylabel('Number of occurences')
+        plt.show()
+
+def lifetime_intensity_display(lifetime_image, save = False, saveloc:str='', percentile=100):
+    """ function to display the mean lifetime image and intensity image of a dataset"""
+    fig, ax = plt.subplots(1, 2)
+    im = ax[0].imshow(lifetime_image.average_lifetime_image*1e9, cmap='turbo', aspect=2)
+    cb = plt.colorbar(im, ax=ax[0], location='right', fraction=0.065, pad=0,
+                    label='mean lifetime (ns)')
+    ax[0].set_axis_off()
+    ax[0].set_title(f'Mean Lifetime')
+
+    im = ax[1].imshow(lifetime_image.tcspc_image.intensity_image, cmap='gist_gray', aspect=2, vmax=np.percentile(lifetime_image.tcspc_image.intensity_image, percentile))
+    cb = plt.colorbar(im, ax=ax[1], location='right', fraction=0.065, pad=0,
+                    label='counts')
+    ax[1].set_axis_off()
+    ax[1].set_title(f'Intensity')
+    plt.suptitle(f'Raw')
+    plt.tight_layout()
+    if save:
+        plt.savefig(f'{saveloc}_raw_lifetime')
