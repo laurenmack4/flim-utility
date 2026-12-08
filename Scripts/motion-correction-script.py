@@ -20,7 +20,7 @@ HEIGHT = 9.2 * 1e-6
 
 # this currently does not work
 
-directory = r'C:\Users\2653957M\Onedrive - University of Glasgow\Data\2026\26_10\20261014/'
+directory = r'C:\Users\2653957M\Onedrive - University of Glasgow\Data\2026\26_11\20261126/'
 data_location = os.fsencode(directory)
 
 path_to_fiji_install = r"C:\Users\2653957M\Apps\Fiji" # You must change this path to reflect where your local install is!

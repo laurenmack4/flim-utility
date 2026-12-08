@@ -3,7 +3,7 @@ import matplotlib.pyplot as plt
 from scipy.optimize import curve_fit
 from scipy.ndimage import median_filter
 
-from FlimeraData import FlimeraData, TCSPCImage, NoiseModel, FitParameters, Algorithm, LifetimeCalculator
+from FlimeraData import FlimeraData, TCSPCImage, NoiseModel, FitParameters, Algorithm, LifetimeCalculator, FlimeraCalibration
 from FlimeraData.Util.TCSPCImage import TCSPCImage
 
 dim_x = 192
@@ -109,11 +109,14 @@ def motion_correction_frames(data: FlimeraData,
 def motion_correction_markers(data: FlimeraData, 
                               lifetime_calculator: LifetimeCalculator,
                               velocity: float = 0,
-                              bins: int = 1,
+                              space_binning: int = 1,
+                              time_binning: int = 1,
                               int_thresh_pc: int = 0,
                               output: bool = True,
                               save: bool = False,
-                              saveloc: str = None):
+                              saveloc: str = None,
+                              calibrate: bool = False,
+                              calibration_data: FlimeraCalibration = None):
     """
     corrects for stage motion using the x positions of photon events and frame markers
     Params
@@ -195,14 +198,18 @@ def motion_correction_markers(data: FlimeraData,
     # actually making the tcspc image
     tcspc_arr = np.bincount(lin, minlength=dim_x * dim_y * num_bins).reshape((dim_y, dim_x, num_bins))
 
+    if calibrate:
+        irf = calibration_data.irf
+    else:
+        irf = None
     # in a construct for fitting
-    tcspc_imag = TCSPCImage(image=tcspc_arr, irf=None, 
+    tcspc_imag = TCSPCImage(image=tcspc_arr, irf=irf, 
                             t_bin_width=data.time_bin_width, pixel_height=data.pixel_height/data.magnification, 
                             pixel_width=data.pixel_width/data.magnification)
-    tcspc_imag = tcspc_imag.bin_image(bins, bins, 1)
+    tcspc_imag = tcspc_imag.bin_image(space_binning, space_binning, time_binning)
 
     fit_start = np.median(np.argmax(tcspc_imag.image, axis=2)).astype(int)
-    fit_end = num_bins - 1
+    fit_end = num_bins - 5
     
     # fitting in flimj
     fit_parameters = FitParameters(noise_model=NoiseModel.POISSON_DATA, algorithm=Algorithm.GLOBAL, 

@@ -1,3 +1,6 @@
+### this is a script for looking at how changing intensity thresholding before fitting affects the lifetime results
+### also at how reduced photon counts affect lifetime results via decimation
+
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
@@ -8,9 +11,7 @@ from tqdm import tqdm
 
 from FlimeraData import FlimeraData, FlimeraCalibration, TCSPCImage, NoiseModel, FitParameters, Algorithm, LifetimeCalculator
 from FlimeraData.Util.TCSPCImage import ROI, TCSPCImage
-from scipy.optimize import curve_fit
 from scipy.ndimage import median_filter
-import FlimeraData.MotionCorrectionFLIM as mcf
 from tqdm import tqdm
 from matplotlib.collections import PolyCollection
 
@@ -141,8 +142,7 @@ def plot_lifetime_range(data: TCSPCImage, lifetime_calculator: LifetimeCalculato
     lt_std = []
     pc_range = np.arange(95, 100, 0.1)
 
-    tcspc = data
-
+    # looping over the range of percentiles of interest and fitting to them
     for idx, i in enumerate(tqdm(pc_range, desc='fitting')):
         intensity_data = data.intensity_image
         percentile = np.percentile(intensity_data, i)
@@ -168,8 +168,10 @@ def plot_lifetime_range(data: TCSPCImage, lifetime_calculator: LifetimeCalculato
 
     lower, upper = mean - std, mean + std
 
+    # this adds bands to indicate the SD and coloured by how many photons are present
     polygons = [[(x[i], lower[i]), (x[i + 1], lower[i + 1]), (x[i + 1], upper[i + 1]), (x[i], upper[i])] for i in range(len(x) - 1)]
-    
+
+    # colour of band is the average number of counts
     band = PolyCollection(polygons, array=(counts[:-1] + counts[1:]) / 2, cmap="viridis", edgecolors="none", alpha=0.9)
     ax.add_collection(band)
     ax.autoscale_view()
@@ -181,18 +183,18 @@ def plot_lifetime_range(data: TCSPCImage, lifetime_calculator: LifetimeCalculato
     ax.set_xlabel('Percentile')
     ax.set_title(f'Thresholding effects (decimation={title}%)')
 
-    plt.savefig(f"Scripts/20261202-figs/lifetime_variation_{title}", dpi=300, bbox_inches='tight')
+    plt.savefig(f"Scripts/20261202-figs/lifetime_variation_{title}.png", dpi=300, bbox_inches='tight')
     plt.close()
 
     return np.mean(mean[0:3]), np.mean(mean[-3:-1]), np.mean(std[0:3]), np.mean(std[-3:-1])
 
-
+# loading some data to look at
 name = r'C:\Users\2653957M\OneDrive - University of Glasgow\Data\2026\26_11\20261112\20261112_beads_static_flim_1_10s'
 calibration_data = FlimeraCalibration(file_path=r'C:\Users\2653957M\OneDrive - University of Glasgow\Data\2026\26_11\20261112_irf_1s.H5', magnification=40, log=False)
 flimera_data = FlimeraData(file_path=f"{name}.H5", magnification=40, log=False, calibration=calibration_data)
 
 # building a bridge
-path_to_fiji_install = r"C:\Users\2653957M\Apps\Fiji" # You must change this path to reflect where your local install is!
+path_to_fiji_install = r"C:\Users\2653957M\Apps\Fiji"
 lifetime_calculator = LifetimeCalculator(imagej_path=path_to_fiji_install, log=False)
 
 dim_x = 192
@@ -200,15 +202,18 @@ dim_y = 127
 width = 18.4 * 1e-6
 height = 9.2 * 1e-6
 
-# mean_i_range = np.array([])
-# mean_f_range = np.array([])
-# std_i_range = np.array([])
-# std_f_range = np.array([])
+mean_i_range = np.array([])
+mean_f_range = np.array([])
+std_i_range = np.array([])
+std_f_range = np.array([])
+max_i_range = np.array([])
 
-decimation_range = np.arange(95, 100, 0.2)
+decimation_range = np.arange(0, 100, 2)
 max_counts = flimera_data.generate_intensity_image(remove_outliers=True).max()
 
-for decimation_factor in tqdm(decimation_range):
+# looping over a range of decimation values to produce a decimated image, fit to it,
+# and then look at how the mean lifetime and SD change over intensity thresholding
+for decimation_factor in tqdm(decimation_range,):
     decimated_lifetime_image, decimated_tcspc = decimate_data(flimera_data, calibration_data, lifetime_calculator, title=decimation_factor,
                                                             decimation_factor=decimation_factor, calibrate=True, output=True)
 
@@ -217,33 +222,34 @@ for decimation_factor in tqdm(decimation_range):
     mean_f_range = np.append(mean_f_range, mean_f)
     std_i_range = np.append(std_i_range, std_i)
     std_f_range = np.append(std_f_range, std_f)
+    max_i_range = np.append(max_i_range, np.max(decimated_tcspc.intensity_image))
 
 fig, ax = plt.subplots(2, 2, figsize=(10,8))
 
 # plot of final mean lifetimes
-ax[0, 0].plot(decimation_range/100*max_counts, mean_f_range, marker='o')
+ax[0, 0].plot(max_i_range, mean_f_range, marker='o')
 ax[0, 0].set_xlabel('Maximum counts after decimation')
 ax[0, 0].set_ylabel('Mean lifetime (ns)')
 ax[0, 0].set_title('Mean lifetime at high threshold')
 
 # plot of final standard deviations
-ax[0, 1].plot(decimation_range/100*max_counts, std_f_range, marker='o')
+ax[0, 1].plot(max_i_range, std_f_range, marker='o')
 ax[0, 1].set_xlabel('Maximum counts after decimation')
 ax[0, 1].set_ylabel('Standard deviation (ns)')
-ax[0, 1].set_title('Final standard deviation at high threshold')
+ax[0, 1].set_title('Final SD at high threshold')
 
 # plot of delta mean lifetimes
-ax[1, 0].plot(decimation_range/100*max_counts, mean_f_range-mean_i_range, marker='o')
+ax[1, 0].plot(max_i_range, mean_f_range-mean_i_range, marker='o')
 ax[1, 0].set_xlabel('Maximum counts after decimation')
 ax[1, 0].set_ylabel('Change in mean lifetime (ns)')
-ax[1, 0].set_title('Change in mean lifetime from 95 to 99.9 %ile threshold')
+ax[1, 0].set_title('Change in mean lifetime (95 to 99.9 %ile)')
 
 # plot of delta standard deviations
-ax[1, 1].plot(decimation_range/100*max_counts, std_f_range-std_i_range, marker='o')
+ax[1, 1].plot(max_i_range, std_f_range-std_i_range, marker='o')
 ax[1, 1].set_xlabel('Maximum counts after decimation')
 ax[1, 1].set_ylabel('Change in standard deviation (ns)')
-ax[1, 1].set_title('Change in standard deviation from 95 to 99.9 %ile threshold')
+ax[1, 1].set_title('Change in SD (95 to 99.9 %ile)')
 
 plt.tight_layout()
-plt.savefig(f"Scripts/20261202-figs/lifetime_variation_stats", dpi=300, bbox_inches='tight')
+plt.savefig(f"Scripts/20261202-figs/lifetime_variation_stats.png", dpi=300, bbox_inches='tight')
 plt.close()

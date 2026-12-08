@@ -553,12 +553,23 @@ class LifetimeFitResult:
 
 
     def inspect_pixel(self, x, y):
+        """Inspect the fitting at the specified pixel using the cropped histogram."""
+        self._inspect_pixel(x, y, plot_full_histogram=False)
+
+
+    def inspect_pixel_alt(self, x, y):
+        """Inspect the fitting at the specified pixel with the full histogram and cropped fit."""
+        self._inspect_pixel(x, y, plot_full_histogram=True)
+
+
+    def _inspect_pixel(self, x, y, plot_full_histogram):
         """
         Inspect the fitting at the specified pixel. This method generates several plots which aim to provide some
         context about the lifetime fit. Since this isn't a core method, we wrap a utility method.
 
         :param x: the x location of the pixel to inspect
         :param y: the y location of the pixel to inspect
+        :param plot_full_histogram: whether to plot the full histogram instead of its cropped segment
         """
 
         # Disable error produced by np.log
@@ -626,7 +637,8 @@ class LifetimeFitResult:
 
         print(f"* This fit gives a chi-squared value of {chai_squared_map[y, x]}")
         print(f"* It gives a mean residual value of {np.mean(residuals)} with standard deviation {np.std(residuals)}")
-        print(f"* Histogram contains {np.sum(hist_cropped)} photon events.")
+        histogram_count = hist if plot_full_histogram else hist_cropped
+        print(f"* Histogram contains {np.sum(histogram_count)} photon events.")
 
         if fit_start is not None and fit_end is not None:
             print(f"* {np.sum(hist[fit_start : fit_end])} photons were within the fit range.")
@@ -673,29 +685,43 @@ class LifetimeFitResult:
         rectangle = patches.Rectangle((x - 1, y - 1), 2, 2, linewidth=2, edgecolor="white")
         ax[3].add_patch(rectangle)
 
-        # Next, we plot the histograms (and logarithmic versions)
-        fig, ax = plt.subplots(1, 3, figsize=(21, 4))
-        ax[0].plot(t_cropped, hist_cropped, ".", color="green", label="Raw histogram")
-        ax[0].plot(t[fit_start : fit_end], regen, color="red", label="Lifetime fit")
-        ax[0].grid(alpha=0.5)
-        ax[0].set_title("Histograms"), ax[0].set_xlabel("t (s)"), ax[0].set_ylabel("Count")
-
-        ax[1].plot(t_cropped, log_hist, ".", color="green", label="Raw histogram")
-        ax[1].plot(t[fit_start: fit_end], log_regen, color="red", label="Lifetime Fit")
-        ax[1].grid(alpha=0.5)
-        ax[1].set_title("Log Histograms"), ax[1].set_xlabel("t (s)"), ax[1].set_ylabel("Log(Count)")
-
-        ax[2].plot(t_cropped, log_hist_bg_removed, ".", color="green", label="Raw histogram")
-        ax[2].plot(t[fit_start: fit_end], log_regen_bg_removed, color="red", label="Lifetime Fit")
-        ax[2].grid(alpha=0.5)
-        ax[2].set_title("Log Histograms After Offset Removed"), ax[2].set_xlabel("t (s)"), ax[2].set_ylabel("Log(Count)")
-
-        for i in range(3):
-            y_max = ax[i].get_ylim()[1]
+        # Plot either the cropped histogram and its logarithmic versions, or the full histogram.
+        if plot_full_histogram:
+            fig, ax = plt.subplots(1, 1, figsize=(7, 4))
+            ax.plot(t, hist, ".", color="green", label="Full raw histogram")
             if fit_start is not None and fit_end is not None:
-                ax[i].vlines(x=[t[fit_start], t[fit_end]],
-                             ymin=0, ymax=y_max, linestyle="--", linewidth=1, color="grey", label="Fit limits")
-            ax[i].legend()
+                ax.plot(t[fit_start:fit_end], regen, color="red", label="Lifetime fit")
+                ax.vlines(x=[t[fit_start], t[fit_end - 1]],
+                          ymin=0, ymax=ax.get_ylim()[1], linestyle="--", linewidth=1, color="grey",
+                          label="Fit limits")
+            ax.grid(alpha=0.5)
+            ax.set_title("Full Histogram with Cropped Lifetime Fit")
+            ax.set_xlabel("t (s)")
+            ax.set_ylabel("Count")
+            ax.legend()
+        else:
+            fig, ax = plt.subplots(1, 3, figsize=(21, 4))
+            ax[0].plot(t_cropped, hist_cropped, ".", color="green", label="Raw histogram")
+            ax[0].plot(t[fit_start : fit_end], regen, color="red", label="Lifetime fit")
+            ax[0].grid(alpha=0.5)
+            ax[0].set_title("Histograms"), ax[0].set_xlabel("t (s)"), ax[0].set_ylabel("Count")
+
+            ax[1].plot(t_cropped, log_hist, ".", color="green", label="Raw histogram")
+            ax[1].plot(t[fit_start: fit_end], log_regen, color="red", label="Lifetime Fit")
+            ax[1].grid(alpha=0.5)
+            ax[1].set_title("Log Histograms"), ax[1].set_xlabel("t (s)"), ax[1].set_ylabel("Log(Count)")
+
+            ax[2].plot(t_cropped, log_hist_bg_removed, ".", color="green", label="Raw histogram")
+            ax[2].plot(t[fit_start: fit_end], log_regen_bg_removed, color="red", label="Lifetime Fit")
+            ax[2].grid(alpha=0.5)
+            ax[2].set_title("Log Histograms After Offset Removed"), ax[2].set_xlabel("t (s)"), ax[2].set_ylabel("Log(Count)")
+
+            for i in range(3):
+                y_max = ax[i].get_ylim()[1]
+                if fit_start is not None and fit_end is not None:
+                    ax[i].vlines(x=[t[fit_start], t[fit_end]],
+                                 ymin=0, ymax=y_max, linestyle="--", linewidth=1, color="grey", label="Fit limits")
+                ax[i].legend()
 
         # Next we plot the residuals
         fig, ax = plt.subplots(1, 2, figsize=(14, 4))
@@ -720,7 +746,7 @@ class LifetimeFitResult:
         tau1_mean = np.mean(tau1)
         tau1_std = np.std(tau1)
 
-        counts, bins, _ = plt.hist(tau1, bins='auto', linewidth=1.5, alpha=0.4, label=f'Lifetimes N={len(tau1)}')
+        counts, bins, _ = plt.hist(tau1, bins='stone', linewidth=1.5, alpha=0.4, label=f'Lifetimes N={len(tau1)}')
         plt.axvline(x=tau1_mean, color='darkred', label=f'Mean={tau1_mean:.3g}ns', linewidth=2)
         plt.hlines(y=counts.max()//2, xmin=tau1_mean-tau1_std, xmax=tau1_mean+tau1_std, color='darkred', label=f'STDEV={tau1_std:.3g}ns', linewidth=2,
                 linestyle='--')
@@ -746,7 +772,7 @@ def find_fit_start_and_end(residuals, histogram, fit):
 
     start, end = None, None
 
-    for i in range(slide_length):
+    for i in range(slide_length + 1):
         hist_cropped = histogram[i : i + len(fit)].copy()
         current_residuals = hist_cropped - fit
 

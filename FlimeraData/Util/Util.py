@@ -7,6 +7,7 @@ from tqdm import tqdm
 from loguru import logger
 from scipy import ndimage
 from matplotlib_scalebar.scalebar import ScaleBar
+from scipy.ndimage import median_filter
 
 def generate_intensity_sequence(flimera_data,
                                 exposure_time: float,
@@ -266,3 +267,62 @@ def show_overview(flimera_data):
     ax.set_xlabel("Time bin")
     ax.set_title("Log Histograms for the brightest pixel in each quadrant")
     np.seterr(divide='warn')
+
+def decimate_data(data, decimation_factor: int = 10):
+    """
+    decimates the data by a factor of decimation_factor, returning a TCSPC array
+    Params
+    :param data: FlimeraData dataset
+    :param calibration_data: FlimeraCalibration dataset
+    :param lifetime_calculator: LifetimeCalculator instance
+    :param decimation_factor: factor to decimate the data by
+    :param calibrate: whether to use calibration data
+    Output
+    :return: Decimated FlimeraData dataset
+    """
+    dim_x = 192
+    dim_y = 127
+    x_markers = data.x_positions.copy() 
+    y_markers = data.y_positions.copy() 
+    markers = data.markers.copy() # 2 = photon, 15 = not
+    micro_times = data.micro_times.copy()  # bins
+
+    photon_mask = (markers == 2) # bool array
+
+    # select position markers of photon events
+    x_positions = x_markers[photon_mask]
+    y_positions = y_markers[photon_mask]
+
+    raw_int = data.generate_intensity_image(remove_outliers=False)
+    hot_pixel_map = np.zeros_like(raw_int)
+    hot_pixel_map[raw_int > median_filter(raw_int, size=3) * 1.5] = 1
+    # where photon mask event has x and y matching a hot pixel from the map
+    hot_photon_mask = np.zeros_like(markers, dtype=bool)
+    hot_photon_mask[photon_mask] = (hot_pixel_map[y_positions, x_positions] == 1)
+    # set the markers of those hot pixel events to 3 
+    markers[hot_photon_mask] = 3    
+    remaining_photons = markers == 2
+
+    # lets decimate this 
+    decimation_mask = np.zeros_like(markers, dtype=bool)
+    decimation_mask[remaining_photons] = (np.random.random(np.count_nonzero(remaining_photons))*100 < decimation_factor)
+    markers[decimation_mask] = 4
+
+    # create a mask of the photon events
+    photon_mask = (markers == 2) # bool array
+
+    # select position markers of photon events
+    x_positions = x_markers[photon_mask]
+    y_positions = y_markers[photon_mask]
+    micro_times = micro_times[photon_mask]
+
+    t_min = micro_times.min()
+    micro_times -= t_min
+    t_max = micro_times.max()
+    num_bins = int(t_max) + 1
+    lin = (y_positions * (dim_x * num_bins) + x_positions * num_bins + micro_times)
+
+    # actually making the tcspc image
+    tcspc_arr = np.bincount(lin, minlength=dim_x * dim_y * num_bins).reshape((dim_y, dim_x, num_bins))
+        
+    return tcspc_arr
