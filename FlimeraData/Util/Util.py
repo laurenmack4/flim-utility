@@ -383,10 +383,15 @@ def lifetime_distribution(lifetime_image, mode:str='unimodal', title:str=' '):
         plt.ylabel('Number of occurences')
         plt.show()
 
-def lifetime_intensity_display(lifetime_image, save = False, saveloc:str='', percentile=100):
+def lifetime_intensity_display(lifetime_image, save = False, saveloc:str='', percentile=100, suptitle:str=''):
     """ function to display the mean lifetime image and intensity image of a dataset"""
     fig, ax = plt.subplots(1, 2)
-    im = ax[0].imshow(lifetime_image.average_lifetime_image*1e9, cmap='turbo', aspect=2)
+
+    cmap = plt.get_cmap('cool')
+    cmap.set_bad(color='black')
+    lifetime = lifetime_image.average_lifetime_image
+    lifetime = np.ma.masked_equal(lifetime, 0)
+    im = ax[0].imshow(lifetime*1e9, cmap=cmap, aspect=2)
     cb = plt.colorbar(im, ax=ax[0], location='right', fraction=0.065, pad=0,
                     label='mean lifetime (ns)')
     ax[0].set_axis_off()
@@ -397,7 +402,7 @@ def lifetime_intensity_display(lifetime_image, save = False, saveloc:str='', per
                     label='counts')
     ax[1].set_axis_off()
     ax[1].set_title(f'Intensity')
-    plt.suptitle(f'Raw')
+    plt.suptitle(suptitle)
     plt.tight_layout()
     if save:
-        plt.savefig(f'{saveloc}_raw_lifetime')
+        plt.savefig(f'{saveloc}_lifetime_display')
