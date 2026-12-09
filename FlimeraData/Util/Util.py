@@ -349,7 +349,7 @@ def lifetime_distribution(lifetime_image, mode:str='unimodal', title:str=' '):
         plt.hlines(y=counts.max()//2, xmin=tau1_mean-tau1_std, xmax=tau1_mean+tau1_std, color='darkred', label=f'STDEV={tau1_std:.3g}ns', linewidth=2,
             linestyle='--')
 
-        plt.title('Lifetime distribution : Raw')
+        plt.title('Lifetime distribution ' + title)
         plt.legend(loc='upper right')
         plt.xlabel('Lifetime (ns)')
         plt.ylabel('Number of occurences')
@@ -377,7 +377,7 @@ def lifetime_distribution(lifetime_image, mode:str='unimodal', title:str=' '):
         plt.hlines(y=counts.max()//2, xmin=right_mean-right_sd, xmax=right_mean+right_sd, color='red', label=f'STDEV={right_sd:.3g}ns', linewidth=2,
             linestyle='--')
 
-        plt.title('Lifetime distribution' + ' ' + title)
+        plt.title('Lifetime distribution ' + title)
         plt.legend(loc='upper right')
         plt.xlabel('Lifetime (ns)')
         plt.ylabel('Number of occurences')

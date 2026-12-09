@@ -7,8 +7,10 @@ import h5py
 import numpy as np
 import time
 import pickle
+import matplotlib.pyplot as plt
 from loguru import logger
 from scipy import stats, ndimage
+from scipy.optimize import curve_fit
 from bisect import bisect_left
 
 from .Util.Registration import transform_x_coordinates, transform_y_coordinates, AffineTransform
@@ -436,6 +438,14 @@ class FlimeraData:
         filtered_image[self.pixel_outlier_map == 1] = median_filtered[self.pixel_outlier_map == 1]
         return filtered_image
 
+    def _calculate_hot_pixel_map(self) -> np.ndarray:
+        """
+        Identify hot pixels using a local median of the intensity image.
+        """
+        intensity_image = self.generate_intensity_image(remove_outliers=False)
+        median_filtered = ndimage.median_filter(intensity_image, size=5)
+        return intensity_image > median_filtered * 1.5
+
 
     # --------------------------------------- Public Methods -----------------------------------------------------------
     def generate_intensity_image(self,
@@ -469,12 +479,14 @@ class FlimeraData:
         return intensity_image
 
     def generate_TCSPC_image(self,
-                             frame_range: tuple = None,
+                             frame_range: tuple | list | None = None,
                              use_timing_calibration: bool=False,
                              remove_outliers_t: bool=False,
                              remove_background: bool=False,
                              background: np.ndarray = None,
-                             n_t_bins: int | None = None) -> TCSPCImage:
+                             n_t_bins: int | None = None,
+                             remove_hot_pixels: bool = False,
+                             motion_velocity: float | None = None) -> TCSPCImage:
         """
         Generate a TCSPC image using photon events during the specified range of frames.
 
@@ -482,6 +494,8 @@ class FlimeraData:
         :param frame_range: The range of frames to consider.
         :param use_timing_calibration: Whether to adjust the timings according to a timing calibration. If set to true,
         a timing calibration must be specified when loading hte dataset.
+        :param remove_hot_pixels: Whether to exclude events from pixels identified as hot.
+        :param motion_velocity: Sample velocity in metres per second. When specified, photon y coordinates are corrected using their frame indices.
         :param remove_background: Whether to remove a background from the TCSPC image.
         :param background: The background to remove from the TCSPC image.
         :param n_t_bins: the number of time bins to use.
@@ -500,19 +514,51 @@ class FlimeraData:
         # Pull out relevant events
         x_in_range = self.x_positions[start_index:end_index]
         y_in_range = self.y_positions[start_index:end_index]
+        assert len(x_in_range) == len(y_in_range), 'markers dont match length'
         micro_times_in_range = self.micro_times[start_index:end_index]
         markers_in_range = self.markers[start_index:end_index]
+        event_indices = np.arange(start_index, end_index)
 
         # Pull out only our photon events
         photon_mask = (markers_in_range == 2)
-        x_in_range = x_in_range[photon_mask]
-        y_in_range = y_in_range[photon_mask]
-        micro_times_in_range = micro_times_in_range[photon_mask]
+        x_positions = x_in_range[photon_mask]
+        y_positions = y_in_range[photon_mask]
+        micro_times = micro_times_in_range[photon_mask]
+        photon_indices = event_indices[photon_mask]
+        assert len(x_positions) == len(y_positions), 'markers dont match length'
+
+        if remove_hot_pixels:
+            hot_pixel_map = self._calculate_hot_pixel_map()
+            keep_photons = hot_pixel_map[y_positions, x_positions] != 1
+            x_positions = x_positions[keep_photons]
+            y_positions = y_positions[keep_photons]
+            micro_times = micro_times[keep_photons]
+            photon_indices = photon_indices[keep_photons]
+
+        if motion_velocity is not None:
+            if not np.isfinite(motion_velocity):
+                raise ValueError("Motion velocity must be finite.")
+            if self.magnification == 0:
+                raise ValueError("Magnification must be non-zero for motion correction.")
+            if self.frame_rate == 0:
+                raise ValueError("Frame rate must be non-zero for motion correction.")
+            if micro_times.size == 0:
+                raise ValueError("No photon events are available for the requested frame range.")
+
+            frame_indices = np.searchsorted(self.frame_starts, photon_indices) - 1
+
+            pixel_width_m = PIXEL_WIDTH * 1e-6 / self.magnification
+            distances = (frame_indices / self.frame_rate) * motion_velocity / pixel_width_m
+            y_positions_corr = np.rint(y_positions + distances - np.mean(distances)).astype(np.intp)
+        else:
+            y_positions_corr = y_positions
 
         # Get micro time range for bincount
-        t_min = micro_times_in_range.min()
-        micro_times_in_range -= t_min
-        t_max = micro_times_in_range.max()
+        if micro_times.size == 0:
+            raise ValueError("No photon events are available for the requested frame range.")
+        t_min = micro_times.min()
+        micro_times -= t_min
+        t_max = micro_times.max()
 
         # We override this range if we have requested a certain number of time bins
         if n_t_bins is not None:
@@ -520,13 +566,23 @@ class FlimeraData:
             if offset < 0:
                 raise ValueError(f"Requested number of time bins is smaller than the data range in the requested frame "
                                  f"range ({t_max} populated time-bins).")
-            micro_times_in_range += offset
+            micro_times += offset
             micro_time_range = n_t_bins
         else:
             micro_time_range = t_max + 1
 
+        if motion_velocity is not None:
+            valid = ((y_positions_corr >= 0) & (y_positions_corr < DIMENSION_Y) &
+                     (x_positions < DIMENSION_X) &
+                     (micro_times >= 0) & (micro_times < micro_time_range))
+            x_positions = x_positions[valid]
+            y_positions_corr = y_positions_corr[valid]
+            micro_times = micro_times[valid]
+            if micro_times.size == 0:
+                raise ValueError("No photon events remain within the sensor after motion correction.")
+
         # Linear index for bincount
-        lin = y_in_range * (DIMENSION_X * micro_time_range) + x_in_range * micro_time_range + micro_times_in_range
+        lin = (y_positions_corr * (DIMENSION_X * micro_time_range) + x_positions * micro_time_range + micro_times)
         tcspc_image = np.bincount(lin, minlength=DIMENSION_Y *
                                                  DIMENSION_X *
                                                  micro_time_range).reshape(DIMENSION_Y, DIMENSION_X, micro_time_range)
@@ -538,7 +594,7 @@ class FlimeraData:
 
         if remove_background:
             tcspc_image -= background
-# this is laurens doing
+
         if remove_outliers_t:
             t_outlier_map = 1 - np.broadcast_to(self.pixel_outlier_map.reshape(DIMENSION_Y, DIMENSION_X, 1), np.shape(tcspc_image))
             tcspc_image = tcspc_image * t_outlier_map
@@ -549,6 +605,104 @@ class FlimeraData:
                           pixel_width=self.pixel_width / self.magnification,
                           pixel_height=self.pixel_height / self.magnification,
                           calibrated_for_timing_offsets=use_timing_calibration)
+
+    def generate_motion_corrected_TCSPC_image(self,
+                                              velocity: float,
+                                              frame_range: tuple | list | None = None,
+                                              use_timing_calibration: bool = False,
+                                              remove_hot_pixels: bool = True,
+                                              n_t_bins: int | None = None) -> TCSPCImage:
+        """
+        Generate a TCSPC image with photon positions corrected for stage motion.
+
+        Motion correction shifts y coordinates according to each photon's frame index. The returned image can be passed
+        to a lifetime calculator separately from data reconstruction.
+
+        :param velocity: Sample velocity in metres per second.
+        :param frame_range: The range of frames to include, using the same bounds as generate_TCSPC_image.
+        :param use_timing_calibration: Whether to apply the loaded timing calibration.
+        :param remove_hot_pixels: Whether to exclude events from hot pixels before motion correction.
+        :param n_t_bins: The number of time bins to use.
+        :return: The motion-corrected TCSPC image.
+        """
+        return self.generate_TCSPC_image(
+            frame_range=frame_range,
+            use_timing_calibration=use_timing_calibration,
+            n_t_bins=n_t_bins,
+            remove_hot_pixels=remove_hot_pixels,
+            motion_velocity=velocity,
+        )
+
+    def estimate_velocity_max(self,
+                              v_estimate: tuple[float, float],
+                              binning: int = 10,
+                              output: bool = True,
+                              remove_hot_pixels: bool = True) -> float:
+        """
+        Estimate motion velocity by maximizing the spatial variance of temporal variance.
+
+        The search bounds are in microns per second and the returned estimate is in metres per second, matching the
+        convention used by MotionCorrectionFLIM. Candidate image corrections are evaluated at the negative of each
+        search velocity.
+
+        :param v_estimate: Lower and upper velocity bounds in microns per second.
+        :param binning: Spatial binning factor used before scoring each reconstruction.
+        :param output: Whether to plot the normalized scores and Gaussian fit.
+        :param remove_hot_pixels: Whether to remove hot pixels during each reconstruction.
+        :return: The fitted velocity estimate in metres per second.
+        """
+        if len(v_estimate) != 2:
+            raise ValueError("Velocity estimate must contain lower and upper bounds.")
+        v_low, v_high = v_estimate
+        if not np.isfinite(v_low) or not np.isfinite(v_high) or v_high <= v_low:
+            raise ValueError("Velocity bounds must be finite and in increasing order.")
+
+        velocity_range = np.linspace(v_low, v_high, 10)
+        scores = np.zeros_like(velocity_range)
+        
+        for index, velocity in enumerate(velocity_range):
+            corrected_image = self.generate_motion_corrected_TCSPC_image(
+                velocity=-velocity * 1e-6, 
+                remove_hot_pixels=remove_hot_pixels)
+            corrected_image = corrected_image.bin_image(binning, binning, 1)
+            temporal_variance = np.var(corrected_image.image, axis=2)
+            scores[index] = np.var(temporal_variance)
+
+        # maximum_score = np.max(scores)
+        # if not np.all(np.isfinite(scores)) or maximum_score <= 0 or np.ptp(scores) == 0:
+        #     raise ValueError("Velocity scores do not contain a finite, non-zero peak.")
+        # normalized_scores = scores / maximum_score
+
+        def gaussian(x, amplitude, mean, sigma, offset):
+            return amplitude * np.exp(-(x - mean) ** 2 / (2 * sigma ** 2)) + offset
+
+        p0 = [0.9, velocity_range.mean(), v_high/2, 0.5]
+        low_bounds = [0, v_low, 0, 0]
+        high_bounds = [1, v_high, v_high, v_high]
+        coeff, _ = curve_fit(
+            gaussian,
+            velocity_range,
+            scores/np.max(scores),
+            p0=p0,
+            bounds=[low_bounds, high_bounds],
+            maxfev=5000,
+        )
+
+        if output:
+            fit_velocity_range = np.linspace(v_low, v_high, 100)
+            plt.plot(velocity_range, scores/np.max(scores), label=f"Spatial binning={binning}")
+            plt.plot(
+                fit_velocity_range,
+                gaussian(fit_velocity_range, *coeff),
+                label=f"Fit: mean={coeff[1]:.3g}, sigma={coeff[2]:.3g}",
+            )
+            plt.xlabel("Velocity (micron/second)")
+            plt.ylabel("Spatial variance of temporal variance")
+            plt.title("Gaussian fit to velocity score")
+            plt.legend()
+            plt.show()
+
+        return float(coeff[1] * 1e-6)
 
     def transform_coordinates(self, affine_transform: AffineTransform, copy_data: bool = True):
         """
