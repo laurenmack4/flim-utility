@@ -162,6 +162,3 @@ cython_debug/
 #.idea/
 /.idea/.gitignore
 /=
-# data because big
-Notebooks/
-Tests/

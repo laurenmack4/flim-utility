@@ -343,7 +343,8 @@ def lifetime_distribution(lifetime_image, mode:str='unimodal', title:str=' '):
         tau1_std = np.std(tau1)
 
         plt.figure(figsize=(8,4))
-        counts, bins, _ = plt.hist(tau1, bins='stone', linewidth=1.5, alpha=0.4, label=f'Lifetimes N={len(tau1)}')
+        edges = np.linspace(tau1.min(), tau1.max(), 80)
+        counts, bins, _ = plt.hist(tau1, bins=edges, linewidth=1.5, alpha=0.4, label=f'Lifetimes N={len(tau1)}')
 
         plt.axvline(x=tau1_mean, color='darkred', label=f'Mean={tau1_mean:.3g}ns', linewidth=2)
         plt.hlines(y=counts.max()//2, xmin=tau1_mean-tau1_std, xmax=tau1_mean+tau1_std, color='darkred', label=f'STDEV={tau1_std:.3g}ns', linewidth=2,
@@ -365,7 +366,9 @@ def lifetime_distribution(lifetime_image, mode:str='unimodal', title:str=' '):
         right_sd = np.std(right)
 
         plt.figure(figsize=(8,4))
-        counts, bins, _ = plt.hist(tau1, bins='stone', linewidth=1.5, alpha=0.4, label=f'Lifetimes N={len(tau1)}')
+        pooled = np.concatenate([left, right])
+        edges = np.linspace(pooled.min(), pooled.max(), 80)
+        counts, bins, _ = plt.hist(tau1, bins=edges, linewidth=1.5, alpha=0.4, label=f'Lifetimes N={len(tau1)}')
 
         plt.axvline(x=split, color='black', label=f'Split={split:.3g}ns', linewidth=2, linestyle='--', alpha=0.2)
 
