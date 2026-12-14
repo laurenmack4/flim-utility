@@ -367,7 +367,7 @@ def fit_single_exponential(histogram: np.ndarray, t_bin_width: float, bounds: Si
     # First, we need to get the bounds into the format that is accepted by scipy.curve_fit().
     lower_bounds = (bounds.a0_bounds.lower, bounds.t0_bounds.lower, bounds.bg_bounds.lower)
     upper_bounds = (bounds.a0_bounds.upper, bounds.t0_bounds.upper, bounds.bg_bounds.upper)
-    estimate_vals = (estimates.a0_est.est, estimates.t0_est.est, estimates.bg_est.e)
+    estimate_vals = (estimates.a0_est.est, estimates.t0_est.est, estimates.bg_est.est)
 
     t_axis = np.linspace(0, len(histogram) * t_bin_width, len(histogram))
 
